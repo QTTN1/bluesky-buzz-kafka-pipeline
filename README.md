@@ -1,39 +1,32 @@
-# Bluesky Buzz Monitor: a real-time Kafka pipeline
+# Bluesky Buzz Monitor
 
-**Live dashboard:** `<PASTE YOUR STREAMLIT URL HERE>`
+A real-time Kafka pipeline that turns the Bluesky firehose into a live "buzz monitor" for fashion, beauty, web design, film/TV/streaming, YouTube, politics and DEI.
+
+**Live dashboard: https://bluesky-buzz.streamlit.app/**
 
 ## The story
 
-What is the internet talking about right now? This pipeline listens to every new post on Bluesky,
-keeps the ones about things I care about (fashion, beauty and makeup, web design, film/TV/streaming,
-YouTube, politics and DEI), and turns them into a live "buzz monitor". It shows how fast each topic is moving,
-how positive the conversation is, when a topic suddenly spikes (a finale airs, an awards show starts,
-a political story breaks), and a forecast of what the next minute should look like.
+What is the internet talking about right now? The pipeline listens to new Bluesky posts, keeps the ones about seven topics, and shows how fast each topic is moving, how positive the conversation is, which places are being mentioned, and when a topic suddenly spikes. It also forecasts the next minute, 15 minutes and hour of activity for each topic.
 
 ## Data source
 
-**Bluesky Jetstream** is a public WebSocket firehose of Bluesky activity. It needs no API key.
-The producer subscribes to new posts (`app.bsky.feed.post`), keeps English posts that match a
-topic keyword list (`topics.py`), and sends each one to Kafka. The stream never stops, so it keeps
-producing for as long as the producer runs.
-
-Each event has 13 fields:
+**Bluesky Jetstream** is a public WebSocket stream of everything posted on Bluesky. It needs no API key and never stops, so the pipeline keeps producing for as long as it runs. The producer keeps English posts that match a topic keyword list (`topics.py`) and sends each one to Kafka as a JSON event with 13 fields:
 
 | Field | Meaning |
 |---|---|
 | `event_id` | unique id (`<author did>/<record key>`) |
 | `ts` | when the post was created (UTC) |
 | `author_did` | anonymous author id |
-| `topic` | **category**: fashion, beauty_makeup, web_design, film_tv_streaming, youtube, politics, dei |
+| `topic` | **category:** fashion, beauty_makeup, web_design, film_tv_streaming, youtube, politics, dei |
 | `matched_keyword` | the keyword that matched |
 | `lang` | post language |
 | `text` | post text |
-| `text_len` | **numeric**: characters in the post |
-| `sentiment` | **numeric**: VADER compound score from -1 to 1 |
-| `country`, `region` | place named in the text and its continent (empty if none; see Geography below) |
+| `text_len` | **numeric:** characters in the post |
+| `sentiment` | **numeric:** VADER compound score, -1 to 1 |
+| `country`, `region` | place named in the text and its continent (empty if none) |
 | `is_reply`, `has_media` | booleans |
 
-Privacy: posts are public, but the dashboard only shows aggregates. No usernames or post text appear on it.
+Posts are public, and the dashboard shows only aggregates: no usernames or post text.
 
 ## Architecture
 
@@ -50,86 +43,68 @@ flowchart LR
     G --> I
 ```
 
+| Part | File | What it does |
+|---|---|---|
+| Producer | `producer.py` | filters the firehose, tags topic, sentiment and place, publishes to Kafka |
+| Kafka | `docker-compose.yml` | single-node broker (KRaft) plus Kafka UI at `localhost:8080` |
+| Database writer | `db_writer.py`, `schema.sql` | stores every event in the `posts` table, one column per field |
+| Stream processor | `processor.py` | rolling 5-minute stats per topic, forecasts, spike alerts |
+| Dashboard | `dashboard.py` | auto-refreshing Streamlit page with a pause button, all times in Eastern |
+
 ## Kafka design
 
-* **Topic:** `bluesky-buzz-posts` (named for the domain), 3 partitions. A second topic, `buzz-alerts`, carries spike alerts.
-* **Message key = `topic`.** All posts about one topic land in the same partition, in order. The processor's rolling windows and per-minute counts for a topic are therefore always computed by a single consumer, even if the consumer group is scaled out.
-* **Consumer groups:** `db-writer` stores every event; `buzz-processor` computes the derived results. Each group has its own committed offsets, so both see every event. The db-writer commits offsets only after its rows are in the database.
+- **Topic:** `bluesky-buzz-posts`, 3 partitions. A second topic, `buzz-alerts`, carries spike alerts.
+- **Message key = `topic`.** All posts about one topic go to the same partition, in order, so the processor's rolling windows and per-minute counts for a topic are always computed by one consumer, even if the group is scaled out.
+- **Consumer groups:** `db-writer` stores every event and `buzz-processor` computes the derived results. Each group has its own committed offsets, so both see every event. The writer commits offsets only after its rows are in the database.
 
-## What each part does
+## Derived results (stream processing)
 
-| Part | File | Result |
-|---|---|---|
-| 1. Source + producer | `producer.py` | filters the firehose and streams events to Kafka |
-| 2. Kafka | `docker-compose.yml` | broker (KRaft mode), Kafka UI at `localhost:8080` |
-| 3. Database | `db_writer.py`, `schema.sql` | `posts` table with one column per field; row count grows while the producer runs |
-| 4. Stream processing | `processor.py` | rolling 5-minute stats per topic, posts per minute, forecasts, alerts |
-| 5. Dashboard | `dashboard.py` | auto-refresh every 5 s (with a pause button), 5 summary numbers, 8 charts, plus the derived tables |
+`processor.py` consumes the same topic in its own group and writes four results to Postgres, which the dashboard reads:
 
-### Geography: places mentioned
+- **Rolling window:** posts, average sentiment and average length per topic over the last 5 minutes.
+- **Posts per minute** per topic.
+- **Forecasts (bonus, sequential modeling):** an exponentially weighted moving average (EWMA) of posts per minute predicts the next minute. Slower EWMAs predict the average rate 15 and 60 minutes ahead. Each forecast is made before the minute happens, then compared with the actual count. The dashboard shows forecast vs actual, the model's mean absolute error, and the error of a naive "same as last value" baseline.
+- **Spike alerts (bonus, anomaly detection):** a finished minute is flagged if it is at least 2 standard deviations above the previous 10 minutes, at least 1.5 times that average, and at least 5 posts. Alerts go to the `alerts` table and the `buzz-alerts` topic, and are suppressed for the first 5 minutes while the baseline fills.
 
-Bluesky posts carry no location, so the dashboard cannot say where authors live. `geo.py` instead looks for countries, nationalities and major cities in the post text and maps each to a country and continent. The Geography section shows a world map with one bubble per country mentioned (size = posts, colour = the topic that mentions it most), a continent chart, and the share of posts that name no place. The map outline loads from a public CDN (`vega-datasets`), so viewers need internet access. Names that double as everyday words (Turkey, Georgia, Jordan) are left out, so some mentions are missed.
+**Sentiment** is VADER's compound score, a lexicon-based tool built for short social-media text. It is English-only, which matches the English-only filter.
 
-### Sentiment
-
-Each post gets a VADER compound score (-1 to 1), a lexicon-based tool built for short social-media text that handles negation, intensity words, capital letters and emoji. It is English-only, and the producer keeps English posts only.
-
-### Bonus: sequential modeling (prediction and anomaly detection)
-
-Both run inside `processor.py` on the live stream.
-
-* **Prediction.** For each topic, an exponentially weighted moving average (EWMA, alpha 0.3) of posts per minute forecasts the next minute. Slower EWMAs (alpha 0.10 and 0.05) forecast the average rate 15 and 60 minutes ahead; the dashboard has a horizon selector. Day and week horizons would need days of history to learn daily and weekly patterns, so they are out of scope. The forecast for a minute is made *before* that minute happens, then compared with the actual count. The dashboard shows forecast vs actual, the model's mean absolute error, and the error of a naive "same as last minute" baseline for comparison.
-* **Anomaly detection.** When a minute finishes, its count is compared with the previous 10 minutes. If it is at least 2 standard deviations above that baseline, at least 1.5 times that baseline, and at least 5 posts, a buzz-spike alert is written to the `alerts` table and to the `buzz-alerts` Kafka topic. Alerts are suppressed for the first 5 minutes of data while the baseline fills up.
-* **Discussion:** `<FILL IN AFTER RUNNING: did the EWMA beat the naive baseline? which topics spiked and what was happening? how many false alarms? what would you change, e.g. a seasonal model or a threshold per topic?>`
+**Geography:** Bluesky posts carry no author location, so `geo.py` looks for countries, nationalities and major cities in the post text. The map shows places *mentioned*, not where people live. Names that are also everyday words (Turkey, Georgia, Jordan) are left out, so some mentions are missed.
 
 ## Run it locally
 
-Requirements: Docker Desktop, Python 3.10 to 3.13.
+Requires Docker Desktop and Python 3.10 to 3.13.
 
-```powershell
-# 1. Python environment (Git Bash: `source .venv/Scripts/activate`)
+```bash
 python -m venv .venv
-.venv\Scripts\activate
+source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\activate
 pip install -r requirements-pipeline.txt
+cp .env.example .env             # Windows PowerShell: copy .env.example .env
 
-# 2. Configuration (Git Bash / macOS / Linux: use `cp .env.example .env`;
-#    the defaults also work if you skip this step)
-copy .env.example .env
-
-# 3. Start Kafka, Kafka UI and Postgres
-docker compose up -d
-
-# 4. Start the pipeline (producer + db-writer + processor) with one command
-python run_pipeline.py
-
-# 5. In a second terminal: start the dashboard
-streamlit run dashboard.py
+docker compose up -d             # Kafka, Kafka UI, local Postgres
+python run_pipeline.py           # producer + db-writer + processor
+streamlit run dashboard.py       # in a second terminal
 ```
 
-How to check it works:
+To check it works: Kafka UI at http://localhost:8080 shows the topic and both consumer groups, the terminal prints `[db-writer] stored N rows`, and "Total posts stored" on the dashboard keeps climbing. Stop with Ctrl+C, then `docker compose down` (add `-v` to wipe the data).
 
-* Kafka UI at http://localhost:8080 shows the `bluesky-buzz-posts` topic with messages and the two consumer groups.
-* The terminal prints `[db-writer] stored N rows` every few seconds.
-* The dashboard's "Total posts stored" keeps climbing without a reload.
-* Stop everything with Ctrl+C, then `docker compose down` (add `-v` to wipe the data).
+## Deployment
 
-## Deploy the dashboard (public URL)
+The dashboard is deployed on Streamlit Community Cloud and reads a hosted Postgres (Supabase, Session pooler connection). The pipeline runs separately and writes to that same database, so the public page is live only while the pipeline is running. The stored history stays visible when it is off.
 
-The dashboard only reads Postgres, so it needs a database that is reachable from the internet.
-
-1. Create a free hosted Postgres (for example a Supabase project) and copy its connection string.
-2. Put it in `.env` as `DATABASE_URL`, then run the pipeline as in step 4 above. It creates the tables on startup.
-3. Push this repo to GitHub. On https://share.streamlit.io create a new app from the repo with main file `dashboard.py`.
-4. In the app's *Settings > Secrets*, add `DATABASE_URL = "..."` (see `.streamlit/secrets.toml.example`).
-5. Paste the app URL at the top of this README.
-
-The public dashboard is only *live* while the pipeline is running somewhere. Keep `run_pipeline.py` running on my machine during the demo and grading. The stored history stays visible when it is off.
-
-Note: at the default cap of 25 events per second, the database grows quickly. Stop the pipeline when you are done, or lower `MAX_EVENTS_PER_SEC`.
+To deploy your own copy: create a hosted Postgres, set `DATABASE_URL` in `.env` and run the pipeline, then create a Streamlit app from this repo with main file `dashboard.py` and add `DATABASE_URL` under Settings > Secrets (see `.streamlit/secrets.toml.example`).
 
 ## Outcome
 
-`<FILL IN AFTER RUNNING: screenshot of the dashboard, number of posts collected, busiest topic, an example spike alert, forecast error vs baseline.>`
+The dashboard updates every 5 seconds while the pipeline runs. It shows total posts stored, per-minute activity, volume and average sentiment by topic, the most common matched keywords, the rolling-window table, forecast vs actual with the model's error against the naive baseline, a table of detected spikes, and a world map and continent chart of places mentioned.
+
+<!-- Add a screenshot after running: ![Dashboard](images/dashboard.png) -->
+
+## Discussion
+
+- **Forecasting:** the EWMA is simple on purpose. It tracks short-term level well but cannot anticipate scheduled events or daily patterns, which would need days of history. The 15- and 60-minute views forecast an average rate, not individual minutes.
+- **Spikes:** the rule uses a rolling baseline, so a topic that is naturally bursty can still trigger occasional alerts. The 1.5x and 5-post minimums reduce alerts on tiny counts, but a per-topic threshold would be better.
+- **Data limits:** the sample is English posts that match keywords, so it under-represents other languages and posts that discuss a topic without the keyword. Sentiment is lexicon-based and can misread sarcasm. Only a small share of posts name a place.
+- **Next steps:** a time-of-day baseline once there is enough history, per-topic alert thresholds, and multilingual keywords.
 
 ## Secrets
 

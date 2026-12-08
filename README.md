@@ -109,9 +109,11 @@ The dashboard updates every 5 seconds while the pipeline runs (screenshots below
 
 ![Rolling window](images/stream-processing.png)
 
-**Forecasts and spikes.** The forecast chart compares predicted and actual posts per minute with a 1-, 15- or 60-minute horizon. For Beauty & makeup at the 15-minute horizon, the model's error was 0.83 posts per minute, the same as repeating the previous 15-minute level. Example spikes in the table include YouTube at 22:30 with 29 posts against a normal 14.6, and Web design at 22:00 with 8 posts against a normal 1.2.
+**Forecasts and spikes.** The forecast chart compares predicted and actual posts per minute with a 1-, 15- or 60-minute horizon. For Beauty & makeup at the 1-minute horizon, the model's error was 2.27 posts per minute against 2.95 for simply repeating the previous minute. At the 15-minute horizon, it was 0.83 for both. Example spikes in the table include DEI at 22:38 with 5 posts against a normal 0.7, YouTube at 22:30 with 29 posts against a normal 14.6, and Web design at 22:00 with 8 posts against a normal 1.2.
 
-![Forecast and spikes](images/forecast-spikes.png)
+![Forecast, 1-minute horizon](images/forecast-1min.png)
+
+![Forecast, 15-minute horizon](images/forecast-spikes.png)
 
 **Geography.** In the last hour, 356 of 3,450 posts (10%) named a country or city. Most mentions were in North America, then Europe and Asia, and Politics dominates the map.
 
@@ -119,7 +121,7 @@ The dashboard updates every 5 seconds while the pipeline runs (screenshots below
 
 ## Discussion
 
-- **Forecasting:** the EWMA is simple on purpose. It tracks short-term level well but cannot anticipate scheduled events or daily patterns, which would need days of history. At longer horizons it forecasts an average rate, so it rarely beats the "repeat the previous level" guess, as in the 15-minute Beauty & makeup view above, where the two tied at 0.83.
+- **Forecasting:** the EWMA is simple on purpose. It tracks short-term level well but cannot anticipate scheduled events or daily patterns, which would need days of history. In the Beauty & makeup example it beat the "repeat the previous minute" guess at 1 minute (2.27 vs 2.95). At the 15-minute horizon it only tied it (0.83 vs 0.83), because longer horizons mostly extend the current level.
 - **Spikes:** the rule uses a rolling baseline, so small topics can trigger alerts on a handful of posts (Web design above flagged at 8 posts). The minimums of 1.5x the baseline and 5 posts reduce this, but a per-topic threshold would be better. The pipeline cannot tell why a topic spiked, only that it did.
 - **Data limits:** the sample is English posts that match keywords, so it under-represents other languages and posts that discuss a topic without the keyword. Sentiment is lexicon-based and can misread sarcasm. Only about one post in ten names a place, and it is where the post is about, not where the author is.
 - **Next steps:** a time-of-day baseline once there is enough history, per-topic alert thresholds, and multilingual keywords.

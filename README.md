@@ -95,35 +95,39 @@ To deploy your own copy: create a hosted Postgres, set `DATABASE_URL` in `.env` 
 
 ## Outcome
 
-The dashboard updates every 5 seconds while the pipeline runs (screenshots below were taken with it paused). In the snapshot shown, the pipeline had collected **8,026 posts**, with **Politics** the busiest topic and average sentiment of **+0.09** over the last 5 minutes. It flagged **29 buzz spikes** in the last 24 hours.
+The dashboard refreshes every 5 seconds while the pipeline runs. Everything below describes one moment: screenshots taken with the dashboard paused on December 7, between about 22:36 and 22:40 EST. The numbers will have changed since.
 
 ![Dashboard overview](images/dashboard-overview.png)
 
-**Activity.** Politics, YouTube and Film & TV carry most of the volume (roughly 15 to 25 posts a minute each), while Fashion, Beauty & makeup, Web design and DEI stay in the low single digits. "youtube" was the most common matched keyword in the last 15 minutes, followed by "movie", "president" and "congress".
+**At that pause, the top numbers were:** 8,026 posts collected, 60 posts in the last minute, Politics as the busiest topic, average sentiment of +0.09 over the last 5 minutes, and 29 buzz spikes flagged in the last 24 hours.
+
+**Activity.** In the 30 minutes before the pause, Politics, YouTube and Film & TV each ran at roughly 10 to 25 posts a minute, while Fashion, Beauty & makeup, Web design and DEI stayed in the low single digits. The most common matched keyword in the last 15 minutes was "youtube", followed by "movie", "president" and "congress".
 
 ![Topic activity](images/activity.png)
 
 ![Sentiment and keywords](images/sentiment-keywords.png)
 
-**Stream processing.** In the 5-minute rolling window, Politics had 93 posts (sentiment -0.06), YouTube 87 (+0.07) and Film & TV 79 (+0.23). Beauty & makeup was the most positive topic (+0.38). Web design and Politics were the only slightly negative ones.
+**Stream processing.** The 5-minute rolling window showed Politics with 93 posts (average sentiment -0.06), YouTube with 87 (+0.07) and Film & TV with 79 (+0.23). Beauty & makeup had the highest average sentiment (+0.38) and Web design the lowest (-0.10), though both had few posts in the window (12 and 7).
 
 ![Rolling window](images/stream-processing.png)
 
-**Forecasts and spikes.** The forecast chart compares predicted and actual posts per minute with a 1-, 15- or 60-minute horizon. For Beauty & makeup at the 1-minute horizon, the model's error was 2.27 posts per minute against 2.95 for simply repeating the previous minute. At the 15-minute horizon, it was 0.83 for both. Example spikes in the table include DEI at 22:38 with 5 posts against a normal 0.7, YouTube at 22:30 with 29 posts against a normal 14.6, and Web design at 22:00 with 8 posts against a normal 1.2.
+**Forecasts and spikes.** With Beauty & makeup selected, the 1-minute forecast had an error of 2.27 posts per minute, against 2.95 for repeating the previous minute. At the 15-minute horizon the model and the repeat-the-last-level guess both scored 0.83. The spike table at that moment included DEI at 22:38 (5 posts against a normal 0.7), YouTube at 22:30 (29 against 14.6) and Web design at 22:00 (8 against 1.2).
 
 ![Forecast, 1-minute horizon](images/forecast-1min.png)
 
 ![Forecast, 15-minute horizon](images/forecast-spikes.png)
 
-**Geography.** In the last hour, 356 of 3,450 posts (10%) named a country or city. Most mentions were in North America, then Europe and Asia, and Politics dominates the map.
+**Geography.** Over the hour before the pause, 356 of 3,450 posts (10%) named a country or city. North America had the most mentions, then Europe and Asia, and Politics was the largest topic on the map.
 
 ![Places mentioned](images/geography.png)
 
 ## Discussion
 
-- **Forecasting:** the EWMA is simple on purpose. It tracks short-term level well but cannot anticipate scheduled events or daily patterns, which would need days of history. In the Beauty & makeup example it beat the "repeat the previous minute" guess at 1 minute (2.27 vs 2.95). At the 15-minute horizon it only tied it (0.83 vs 0.83), because longer horizons mostly extend the current level.
-- **Spikes:** the rule uses a rolling baseline, so small topics can trigger alerts on a handful of posts (Web design above flagged at 8 posts). The minimums of 1.5x the baseline and 5 posts reduce this, but a per-topic threshold would be better. The pipeline cannot tell why a topic spiked, only that it did.
-- **Data limits:** the sample is English posts that match keywords, so it under-represents other languages and posts that discuss a topic without the keyword. Sentiment is lexicon-based and can misread sarcasm. Only about one post in ten names a place, and it is where the post is about, not where the author is.
+The points below refer to the snapshot above, not to the pipeline's long-run behavior.
+
+- **Forecasting:** the EWMA is simple on purpose. It tracks short-term level but cannot anticipate scheduled events or daily patterns, which would need days of history. For the one topic and moment shown, it beat the repeat-the-previous-minute guess at 1 minute (2.27 vs 2.95) and tied it at 15 minutes (0.83 vs 0.83). The longer horizons forecast an average rate, which mostly extends the current level.
+- **Spikes:** the rule uses a rolling baseline, so small topics can trigger on a handful of posts (DEI flagged at 5 posts, Web design at 8). The minimums of 1.5x the baseline and 5 posts reduce this, but a per-topic threshold would be better. The pipeline cannot tell why a topic spiked, only that it did.
+- **Data limits:** the sample is English posts that match keywords, so it under-represents other languages and posts that discuss a topic without the keyword. Sentiment is lexicon-based and can misread sarcasm. In the hour shown, about one post in ten named a place, and that is where the post is about, not where its author is.
 - **Next steps:** a time-of-day baseline once there is enough history, per-topic alert thresholds, and multilingual keywords.
 
 ## Secrets

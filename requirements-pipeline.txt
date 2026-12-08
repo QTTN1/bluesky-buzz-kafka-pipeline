@@ -1,0 +1,5 @@
+-r requirements.txt
+confluent-kafka
+websockets>=12
+python-dotenv
+vaderSentiment

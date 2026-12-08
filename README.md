@@ -95,15 +95,33 @@ To deploy your own copy: create a hosted Postgres, set `DATABASE_URL` in `.env` 
 
 ## Outcome
 
-The dashboard updates every 5 seconds while the pipeline runs. It shows total posts stored, per-minute activity, volume and average sentiment by topic, the most common matched keywords, the rolling-window table, forecast vs actual with the model's error against the naive baseline, a table of detected spikes, and a world map and continent chart of places mentioned.
+The dashboard updates every 5 seconds while the pipeline runs (screenshots below were taken with it paused). In the snapshot shown, the pipeline had collected **8,026 posts**, with **Politics** the busiest topic and average sentiment of **+0.09** over the last 5 minutes. It flagged **29 buzz spikes** in the last 24 hours.
 
-<!-- Add a screenshot after running: ![Dashboard](images/dashboard.png) -->
+![Dashboard overview](images/dashboard-overview.png)
+
+**Activity.** Politics, YouTube and Film & TV carry most of the volume (roughly 15 to 25 posts a minute each), while Fashion, Beauty & makeup, Web design and DEI stay in the low single digits. "youtube" was the most common matched keyword in the last 15 minutes, followed by "movie", "president" and "congress".
+
+![Topic activity](images/activity.png)
+
+![Sentiment and keywords](images/sentiment-keywords.png)
+
+**Stream processing.** In the 5-minute rolling window, Politics had 93 posts (sentiment -0.06), YouTube 87 (+0.07) and Film & TV 79 (+0.23). Beauty & makeup was the most positive topic (+0.38). Web design and Politics were the only slightly negative ones.
+
+![Rolling window](images/stream-processing.png)
+
+**Forecasts and spikes.** The forecast chart compares predicted and actual posts per minute with a 1-, 15- or 60-minute horizon. For Beauty & makeup at the 15-minute horizon, the model's error was 0.83 posts per minute, the same as repeating the previous 15-minute level. Example spikes in the table include YouTube at 22:30 with 29 posts against a normal 14.6, and Web design at 22:00 with 8 posts against a normal 1.2.
+
+![Forecast and spikes](images/forecast-spikes.png)
+
+**Geography.** In the last hour, 356 of 3,450 posts (10%) named a country or city. Most mentions were in North America, then Europe and Asia, and Politics dominates the map.
+
+![Places mentioned](images/geography.png)
 
 ## Discussion
 
-- **Forecasting:** the EWMA is simple on purpose. It tracks short-term level well but cannot anticipate scheduled events or daily patterns, which would need days of history. The 15- and 60-minute views forecast an average rate, not individual minutes.
-- **Spikes:** the rule uses a rolling baseline, so a topic that is naturally bursty can still trigger occasional alerts. The 1.5x and 5-post minimums reduce alerts on tiny counts, but a per-topic threshold would be better.
-- **Data limits:** the sample is English posts that match keywords, so it under-represents other languages and posts that discuss a topic without the keyword. Sentiment is lexicon-based and can misread sarcasm. Only a small share of posts name a place.
+- **Forecasting:** the EWMA is simple on purpose. It tracks short-term level well but cannot anticipate scheduled events or daily patterns, which would need days of history. At longer horizons it forecasts an average rate, so it rarely beats the "repeat the previous level" guess, as in the 15-minute Beauty & makeup view above, where the two tied at 0.83.
+- **Spikes:** the rule uses a rolling baseline, so small topics can trigger alerts on a handful of posts (Web design above flagged at 8 posts). The minimums of 1.5x the baseline and 5 posts reduce this, but a per-topic threshold would be better. The pipeline cannot tell why a topic spiked, only that it did.
+- **Data limits:** the sample is English posts that match keywords, so it under-represents other languages and posts that discuss a topic without the keyword. Sentiment is lexicon-based and can misread sarcasm. Only about one post in ten names a place, and it is where the post is about, not where the author is.
 - **Next steps:** a time-of-day baseline once there is enough history, per-topic alert thresholds, and multilingual keywords.
 
 ## Secrets

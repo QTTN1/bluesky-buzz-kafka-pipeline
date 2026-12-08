@@ -99,9 +99,9 @@ The dashboard refreshes every 5 seconds while the pipeline runs. Everything belo
 
 ![Dashboard overview](images/dashboard-overview.png)
 
-**At that pause, the top numbers were:** 8,026 posts collected, 60 posts in the last minute, Politics as the busiest topic, average sentiment of +0.09 over the last 5 minutes, and 29 buzz spikes flagged in the last 24 hours.
+**Top numbers:** 8,026 posts collected, 60 in the last minute, Politics as the busiest topic, average sentiment of +0.09 over 5 minutes, and 29 buzz spikes in 24 hours.
 
-**Activity.** In the 30 minutes before the pause, Politics, YouTube and Film & TV each ran at roughly 10 to 25 posts a minute, while Fashion, Beauty & makeup, Web design and DEI stayed in the low single digits. The most common matched keyword in the last 15 minutes was "youtube", followed by "movie", "president" and "congress".
+**Activity.** Politics, YouTube and Film & TV each ran at roughly 10 to 25 posts a minute, while Fashion, Beauty & makeup, Web design and DEI stayed in the low single digits. The most common keyword was "youtube", followed by "movie", "president" and "congress".
 
 ![Topic activity](images/activity.png)
 
@@ -111,23 +111,21 @@ The dashboard refreshes every 5 seconds while the pipeline runs. Everything belo
 
 ![Rolling window](images/stream-processing.png)
 
-**Forecasts and spikes.** With Beauty & makeup selected, the 1-minute forecast had an error of 2.27 posts per minute, against 2.95 for repeating the previous minute. At the 15-minute horizon the model and the repeat-the-last-level guess both scored 0.83. The spike table at that moment included DEI at 22:38 (5 posts against a normal 0.7), YouTube at 22:30 (29 against 14.6) and Web design at 22:00 (8 against 1.2).
+**Forecasts and spikes.** With Beauty & makeup selected, the 1-minute forecast had an error of 2.27 posts per minute, against 2.95 for repeating the previous minute. At the 15-minute horizon the model and the repeat-the-last-level guess both scored 0.83. The spike table included DEI at 22:38 (5 posts against a normal 0.7), YouTube at 22:30 (29 against 14.6) and Web design at 22:00 (8 against 1.2).
 
 ![Forecast, 1-minute horizon](images/forecast-1min.png)
 
 ![Forecast, 15-minute horizon](images/forecast-spikes.png)
 
-**Geography.** Over the hour before the pause, 356 of 3,450 posts (10%) named a country or city. North America had the most mentions, then Europe and Asia, and Politics was the largest topic on the map.
+**Geography.** In the last hour, 356 of 3,450 posts (10%) named a country or city. North America had the most mentions, then Europe and Asia, and Politics was the largest topic on the map.
 
 ![Places mentioned](images/geography.png)
 
 ## Discussion
 
-The points below refer to the snapshot above, not to the pipeline's long-run behavior.
-
 - **Forecasting:** the EWMA is simple on purpose. It tracks short-term level but cannot anticipate scheduled events or daily patterns, which would need days of history. For the one topic and moment shown, it beat the repeat-the-previous-minute guess at 1 minute (2.27 vs 2.95) and tied it at 15 minutes (0.83 vs 0.83). The longer horizons forecast an average rate, which mostly extends the current level.
 - **Spikes:** the rule uses a rolling baseline, so small topics can trigger on a handful of posts (DEI flagged at 5 posts, Web design at 8). The minimums of 1.5x the baseline and 5 posts reduce this, but a per-topic threshold would be better. The pipeline cannot tell why a topic spiked, only that it did.
-- **Data limits:** the sample is English posts that match keywords, so it under-represents other languages and posts that discuss a topic without the keyword. Sentiment is lexicon-based and can misread sarcasm. In the hour shown, about one post in ten named a place, and that is where the post is about, not where its author is.
+- **Data limits:** the sample is English posts that match keywords, so it under-represents other languages and posts that discuss a topic without the keyword. Sentiment is lexicon-based and can misread sarcasm. About one post in ten named a place, and that is where the post is about, not where its author is.
 - **Next steps:** a time-of-day baseline once there is enough history, per-topic alert thresholds, and multilingual keywords.
 
 ## Secrets
